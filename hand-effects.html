@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Hand Effects - Filter Gestur Tangan</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff;
+               font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #canvas { width: 100%; height: 100%; object-fit: cover; }
+  video { display: none; }
+
+  #badges { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px;
+            display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+  .badge { padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 700;
+           background: rgba(0,0,0,.55); backdrop-filter: blur(6px); letter-spacing: .5px; }
+  #rec { position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; display: none;
+         align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+         background: rgba(0,0,0,.55); font-weight: 700; font-size: 13px; }
+  #rec i { width: 10px; height: 10px; border-radius: 50%; background: #ff2d55; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  #controls { position: fixed; left: 0; right: 0; bottom: calc(18px + env(safe-area-inset-bottom));
+              display: none; justify-content: center; align-items: center; gap: 14px; }
+  .btn { width: 50px; height: 50px; border-radius: 50%; border: 0; font-size: 21px; cursor: pointer;
+         background: rgba(0,0,0,.5); color: #fff; backdrop-filter: blur(6px); }
+  .btn.off { opacity: .45; }
+  #recBtn { width: 72px; height: 72px; background: transparent; border: 5px solid #fff; padding: 0; }
+  #recBtn span { display: block; margin: auto; width: 52px; height: 52px; border-radius: 50%;
+                 background: #ff2d55; transition: all .2s; }
+  #recBtn.on span { width: 26px; height: 26px; border-radius: 6px; }
+
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+             justify-content: center; text-align: center; padding: 24px; gap: 14px;
+             background: radial-gradient(circle at 50% 30%, #3b1d5e, #0b0614 70%); z-index: 10; }
+  .overlay h1 { margin: 0; font-size: 30px; }
+  .overlay p { margin: 0; opacity: .85; max-width: 420px; line-height: 1.5; }
+  .big { background: linear-gradient(90deg, #ff2d55, #a64dff); color: #fff; border: 0;
+         padding: 15px 34px; border-radius: 999px; font-size: 18px; font-weight: 700; cursor: pointer; }
+  .big:disabled { opacity: .6; }
+  table.g { border-collapse: collapse; font-size: 15px; }
+  table.g td { padding: 6px 10px; text-align: left; }
+  table.g td:first-child { font-size: 24px; text-align: center; }
+  #help { display: none; background: rgba(5,3,12,.88); }
+  #toast { position: fixed; left: 50%; top: 42%; transform: translateX(-50%); padding: 10px 18px;
+           border-radius: 12px; background: rgba(0,0,0,.75); font-weight: 600; display: none; z-index: 20; }
+  #result { display: none; z-index: 15; background: rgba(5,3,12,.92); }
+  #result video { display: block; max-width: 90vw; max-height: 55vh; border-radius: 12px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .small { background: rgba(255,255,255,.15); color: #fff; border: 0; padding: 11px 20px;
+           border-radius: 999px; font-size: 15px; font-weight: 600; cursor: pointer; text-decoration: none; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="canvas"></canvas></div>
+<video id="video" playsinline muted></video>
+
+<div id="badges"></div>
+<div id="rec"><i></i>REC</div>
+
+<div id="controls">
+  <button class="btn" id="helpBtn" title="Bantuan">❔</button>
+  <button class="btn" id="photoBtn" title="Foto">📷</button>
+  <button class="btn" id="recBtn" title="Rekam"><span></span></button>
+  <button class="btn" id="flipBtn" title="Ganti kamera">🔄</button>
+  <button class="btn" id="linesBtn" title="Garis tangan">✋</button>
+</div>
+
+<div class="overlay" id="start">
+  <h1>✋ Hand Effects</h1>
+  <p>Filter efek gestur tangan. Lakukan gestur di depan kamera:</p>
+  <table class="g">
+    <tr><td>👎</td><td><b>Jempol ke bawah</b> - Galau: hujan, petir, hati retak</td></tr>
+    <tr><td>🫰</td><td><b>Love jari / 2 tangan</b> - Hujan hati</td></tr>
+    <tr><td>🤘</td><td><b>Metal</b> - Disko + laser</td></tr>
+    <tr><td>✌️</td><td><b>Peace</b> - Confetti</td></tr>
+  </table>
+  <button class="big" id="startBtn">Mulai Kamera</button>
+  <p id="startMsg" style="font-size:14px"></p>
+</div>
+
+<div class="overlay" id="help">
+  <h1>Cara pakai</h1>
+  <table class="g">
+    <tr><td>👎</td><td><b>Jempol ke bawah</b> - Galau</td></tr>
+    <tr><td>🫰</td><td><b>Love jari / 2 tangan</b> - Hujan hati</td></tr>
+    <tr><td>🤘</td><td><b>Metal</b> - Disko + laser</td></tr>
+    <tr><td>✌️</td><td><b>Peace</b> - Confetti</td></tr>
+  </table>
+  <p>Tahan gestur ±0.5 detik. Pastikan tempat terang dan seluruh tangan terlihat.<br>
+     ⏺ rekam video · 📷 foto · 🔄 ganti kamera depan/belakang · ✋ garis tangan</p>
+  <button class="big" id="helpClose">Oke</button>
+</div>
+
+<div class="overlay" id="result">
+  <h1>Hasil rekaman</h1>
+  <video id="resultVideo" controls playsinline loop></video>
+  <div class="row">
+    <a class="small" id="dlLink">⬇ Simpan</a>
+    <button class="small" id="shareBtn">↗ Bagikan</button>
+    <button class="small" id="closeResult">Tutup</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script type="module">
+import { FilesetResolver, HandLandmarker, ImageSegmenter } from
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+// ================================================================ setup ===
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const HAND_MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const SEG_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
+
+const HOLD_TIME = 0.25, CONFIRM_FRAMES = 3;
+const TEST = new URLSearchParams(location.search).get("tes"); // ?tes=galau|love|disko|party
+
+const $ = id => document.getElementById(id);
+const video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+const pCanvas = document.createElement("canvas"), pctx = pCanvas.getContext("2d");
+const mCanvas = document.createElement("canvas"), mctx = mCanvas.getContext("2d");
+
+let hands, segmenter, stream, facing = "user", mirror = true, showLines = true;
+let W = 640, H = 480, S = 1;
+let lastFrame = 0, lastVideoTime = -1, lastSegTime = -1, maskReady = false;
+
+const EFFECTS = {
+  rain:  { name: "GALAU", color: "#3c82c8" },
+  heart: { name: "LOVE",  color: "#ff6eb4" },
+  disco: { name: "DISKO", color: "#c83cff" },
+  party: { name: "PARTY", color: "#ffb428" },
+};
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function toast(msg, ms = 1800) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", ms);
+}
+
+// ============================================================== deteksi ===
+const TIPS = [4, 8, 12, 16, 20], PIPS = [2, 6, 10, 14, 18];
+const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+              [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const handSize = lm => dist(lm[0], lm[9]) + 1e-6;
+
+function fingersUp(lm) {
+  const up = [dist(lm[4], lm[17]) > dist(lm[3], lm[17])];
+  for (let i = 1; i < 5; i++) up.push(dist(lm[TIPS[i]], lm[0]) > dist(lm[PIPS[i]], lm[0]));
+  return up;
+}
+function isThumbDown(lm, up) {
+  const s = handSize(lm);
+  return !up[1] && !up[2] && !up[3] && !up[4]
+    && lm[4].y > lm[3].y && lm[3].y > lm[2].y
+    && lm[4].y > lm[5].y + 0.35 * s
+    && Math.abs(lm[4].y - lm[2].y) > Math.abs(lm[4].x - lm[2].x)
+    && dist(lm[4], lm[8]) > 0.5 * s;
+}
+const isFingerHeart = (lm, up) => dist(lm[4], lm[8]) < 0.45 * handSize(lm) && !(up[2] || up[3] || up[4]);
+const isRock = (lm, up) => up[1] && up[4] && !up[2] && !up[3];
+const isPeace = (lm, up) => up[1] && up[2] && !up[3] && !up[4] && dist(lm[8], lm[12]) > 0.35 * handSize(lm);
+function twoHandHeart(list) {
+  if (list.length < 2) return null;
+  const [a, b] = list, ref = (handSize(a) + handSize(b)) / 2;
+  if (dist(a[4], b[4]) < 0.8 * ref && dist(a[8], b[8]) < 0.8 * ref)
+    return { x: (a[4].x + b[4].x + a[8].x + b[8].x) / 4, y: (a[4].y + b[4].y + a[8].y + b[8].y) / 4 };
+  return null;
+}
+
+class GestureFilter {
+  constructor() {
+    this.streak = {}; this.last = {}; this.start = {}; this.power = {};
+    for (const k in EFFECTS) { this.streak[k] = 0; this.last[k] = -10; this.start[k] = -10; this.power[k] = 1; }
+  }
+  update(counts, now) {
+    for (const k in EFFECTS) {
+      const c = counts[k] || 0;
+      this.streak[k] = c > 0 ? this.streak[k] + 1 : 0;
+      if (this.streak[k] >= CONFIRM_FRAMES) {
+        if (!this.active(k, now)) this.start[k] = now;
+        this.last[k] = now; this.power[k] = Math.min(2, c);
+      }
+    }
+  }
+  active(k, now) { return now - this.last[k] < HOLD_TIME; }
+}
+
+// =========================================================== bentuk hati ===
+const N = 65, HEART = [];
+for (let i = 0; i < N; i++) {
+  const t = i / (N - 1) * 2 * Math.PI;
+  HEART.push([16 * Math.sin(t) ** 3 / 16,
+    -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16]);
+}
+const CRACK = [[0, -5/16], [0.12, -0.05], [-0.10, 0.20], [0.10, 0.45], [-0.06, 0.70], [0.04, 0.90], [0, 17/16]];
+const HALF = (N - 1) / 2;
+const HEART_RIGHT = HEART.slice(0, HALF + 1).concat(CRACK.slice().reverse());
+const HEART_LEFT = HEART.slice(HALF).concat(CRACK);
+
+function polyPath(c, pts) {
+  c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+  c.closePath();
+}
+const PALETTE = [["#ffb6cb", "#e6648c"], ["#ff8cb4", "#dc4678"], ["#ffbee6", "#e66eaa"],
+                 ["#ffcdbe", "#eb8778"], ["#ffaad2", "#e15a96"]];
+
+function drawCuteHeart(c, cx, cy, size, fill, edge, face = true) {
+  if (size < 2) return;
+  polyPath(c, HEART.map(p => [cx + p[0] * size, cy + p[1] * size]));
+  c.fillStyle = fill; c.fill();
+  c.lineWidth = Math.max(1, size / 9); c.strokeStyle = edge; c.stroke();
+  c.fillStyle = "#fff";
+  c.beginPath(); c.ellipse(cx - size * .5, cy - size * .35, size * .2, size * .11, -35 * Math.PI / 180, 0, 7); c.fill();
+  if (face && size >= 15) {
+    const er = Math.max(1, size * .09), ey = cy + size * .08;
+    for (const sx of [-1, 1]) {
+      c.fillStyle = "rgba(255,120,150,.8)";
+      c.beginPath(); c.arc(cx + sx * size * .55, cy + size * .3, size * .11, 0, 7); c.fill();
+      const ex = cx + sx * size * .32;
+      c.fillStyle = "#321e3c"; c.beginPath(); c.arc(ex, ey, er, 0, 7); c.fill();
+      if (size >= 24) { c.fillStyle = "#fff"; c.beginPath(); c.arc(ex - er / 3, ey - er / 3, er / 3, 0, 7); c.fill(); }
+    }
+    c.strokeStyle = "#321e3c"; c.lineWidth = Math.max(1, size / 18);
+    c.beginPath(); c.ellipse(cx, cy + size * .28, size * .1, size * .07, 0, 0, Math.PI); c.stroke();
+  }
+}
+function drawSparkle(c, cx, cy, s, color) {
+  const k = .28;
+  polyPath(c, [[cx, cy - s], [cx + s * k, cy - s * k], [cx + s, cy], [cx + s * k, cy + s * k],
+               [cx, cy + s], [cx - s * k, cy + s * k], [cx - s, cy], [cx - s * k, cy - s * k]]);
+  c.fillStyle = color; c.fill();
+}
+function drawBrokenHeart(c, cx, cy, size, progress, now) {
+  const split = Math.max(0, (progress - .35) / .65);
+  const gap = split * size * .35, tilt = split * .3, sway = Math.sin(now * 3) * size * .04 * split;
+  const pivot = [0, 17 / 16];
+  c.save();
+  c.shadowColor = "rgba(120,30,60,.7)"; c.shadowBlur = 18 * S;
+  for (const [poly, sgn] of [[HEART_LEFT, -1], [HEART_RIGHT, 1]]) {
+    const a = sgn * tilt, co = Math.cos(a), si = Math.sin(a);
+    const pts = poly.map(([x, y]) => {
+      const dx = x - pivot[0], dy = y - pivot[1];
+      const rx = dx * co - dy * si + pivot[0], ry = dx * si + dy * co + pivot[1];
+      return [rx * size + cx + sgn * gap + sway, ry * size + cy + split * size * .1];
+    });
+    polyPath(c, pts);
+    c.fillStyle = "#c83c5a"; c.fill();
+    c.lineWidth = Math.max(1, size / 10); c.strokeStyle = "#8c1e3c"; c.stroke();
+  }
+  c.restore();
+  c.fillStyle = "rgba(255,190,200,.9)";
+  c.beginPath(); c.ellipse(cx - gap - size * .5, cy - size * .35, size * .18, size * .1, -.6, 0, 7); c.fill();
+  if (split < .05 && progress > .05) {
+    const n = Math.max(2, Math.floor(CRACK.length * Math.min(1, progress / .35)));
+    c.beginPath();
+    CRACK.slice(0, n).forEach(([x, y], i) => i ? c.lineTo(cx + x * size, cy + y * size) : c.moveTo(cx + x * size, cy + y * size));
+    c.strokeStyle = "#3c1428"; c.lineWidth = Math.max(2, size / 9); c.stroke();
+  }
+  if (size >= 20) {
+    c.strokeStyle = "#3c1428"; c.lineWidth = Math.max(1, size / 16); c.lineCap = "round";
+    for (const sgn of [-1, 1]) {
+      const hx = cx + sgn * (gap + size * .42), ey = cy + size * .15;
+      c.beginPath(); c.moveTo(hx - size * .1, ey - size * .05); c.lineTo(hx + size * .1, ey - sgn * size * .03); c.stroke();
+      c.beginPath(); c.ellipse(hx, cy + size * .45, size * .08, size * .05, 0, Math.PI, 2 * Math.PI); c.stroke();
+    }
+  }
+}
+function drawTear(c, x, y, s) {
+  if (s < 1.5) return;
+  c.fillStyle = "#78c8ff";
+  c.beginPath(); c.moveTo(x, y - s * 1.8);
+  c.quadraticCurveTo(x + s, y - s * .2, x, y + s); c.quadraticCurveTo(x - s, y - s * .2, x, y - s * 1.8); c.fill();
+  c.beginPath(); c.arc(x, y, s, 0, 7); c.fill();
+  c.fillStyle = "#fff"; c.beginPath(); c.arc(x - s * .3, y - s * .3, s * .3, 0, 7); c.fill();
+}
+function vignette(strength, rgb) {
+  const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .3, W / 2, H / 2, Math.hypot(W, H) / 2);
+  g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(1, `rgba(${rgb},${strength})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+
+// ================================================================ efek ===
+class Rain {
+  constructor() { this.drops = []; this.splashes = []; this.tears = []; this.I = 0;
+                  this.nextBolt = 0; this.bolt = null; this.boltTime = -10; this.was = false; }
+  jagged(x, y, steps, stepH, spread, drift = 0) {
+    const pts = [[x, y]];
+    for (let i = 0; i < steps; i++) { x += rand(-spread, spread) + drift; y += rand(stepH * .6, stepH * 1.2); pts.push([x, y]); }
+    return pts;
+  }
+  makeBolt() {
+    const main = this.jagged(rand(W * .1, W * .9), 0, 6 + Math.floor(rand(0, 4)), H / 8, W * .05);
+    const paths = [main];
+    for (let i = 0; i < 3; i++) {
+      const [bx, by] = main[2 + Math.floor(rand(0, main.length - 3))];
+      paths.push(this.jagged(bx, by, 2 + Math.floor(rand(0, 3)), H / 12, W * .04, pick([-1, 1]) * W * .03));
+    }
+    return paths;
+  }
+  update(active, power, now, k) {
+    this.I += ((active ? 1 : 0) - this.I) * .1 * k;
+    if (active) {
+      if (!this.was) this.nextBolt = now + rand(.4, .9);
+      for (let i = 0; i < 10 * power * k; i++) {
+        const d = Math.random();
+        this.drops.push({ x: rand(-.1 * W, W * 1.1), y: rand(-60, -10), sp: (12 + 22 * d) * S, len: (10 + 30 * d) * S, d });
+      }
+      if (now >= this.nextBolt) { this.bolt = this.makeBolt(); this.boltTime = now; this.nextBolt = now + rand(1.2, 3) / power; }
+    }
+    this.was = active;
+  }
+  grade() {
+    if (this.I < .02) return;
+    ctx.globalCompositeOperation = "saturation";
+    ctx.fillStyle = `rgba(128,128,128,${.65 * this.I})`; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = `rgba(25,55,95,${.35 * this.I})`; ctx.fillRect(0, 0, W, H);
+  }
+  shake(now) {
+    const age = now - this.boltTime;
+    if (!this.bolt || age > .3) return [0, 0];
+    const amp = 10 * S * (1 - age / .3);
+    return [rand(-amp, amp), rand(-amp, amp)];
+  }
+  drawBehind(now, k) {
+    ctx.lineCap = "round";
+    const alive = [];
+    for (const d of this.drops) {
+      const a = .35 + .5 * d.d;
+      ctx.strokeStyle = `rgba(170,215,255,${a})`; ctx.lineWidth = (1 + 1.5 * d.d) * S;
+      ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - 4 * S, d.y + d.len); ctx.stroke();
+      d.x -= 3 * S * k; d.y += d.sp * k;
+      const ground = H * (.82 + .16 * d.d);
+      if (d.y < ground) alive.push(d);
+      else if (d.d > .5 && Math.random() < .6)
+        for (let i = 0; i < 2; i++) this.splashes.push({ x: d.x, y: ground, vx: rand(-2, 2) * S, vy: rand(-4, -1.5) * S, life: 10 });
+    }
+    this.drops = alive;
+    ctx.fillStyle = "rgba(190,225,255,.8)";
+    this.splashes = this.splashes.filter(s => {
+      ctx.beginPath(); ctx.arc(s.x, s.y, 1.5 * S, 0, 7); ctx.fill();
+      s.x += s.vx * k; s.y += s.vy * k; s.vy += .5 * S * k; s.life -= k; return s.life > 0;
+    });
+    const age = now - this.boltTime;
+    if (this.bolt && age < .22 && !(age > .09 && age < .12)) {
+      ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.lineJoin = "round";
+      this.bolt.forEach((pts, i) => {
+        const m = i ? .55 : 1;
+        for (const [col, lw, blur] of [["rgba(60,120,255,.8)", 12, 30], ["rgba(150,200,255,.9)", 5, 10], ["#fff", 2, 0]]) {
+          ctx.shadowColor = "#6aa8ff"; ctx.shadowBlur = blur * S;
+          ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, lw * S * m);
+          ctx.beginPath(); pts.forEach(([x, y], j) => j ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+        }
+      });
+      ctx.restore();
+    }
+  }
+  drawFront(now, broken, progress, k) {
+    const age = now - this.boltTime;
+    if (this.bolt && age < .45) {
+      const flash = .5 * Math.max(0, 1 - age / .35) + .25 * Math.max(0, 1 - Math.abs(age - .13) / .06);
+      if (flash > .01) { ctx.fillStyle = `rgba(235,245,255,${flash})`; ctx.fillRect(0, 0, W, H); }
+    }
+    if (this.I > .02) vignette(.75 * this.I, "5,10,25");
+    for (const [bx, by] of broken) {
+      const size = 34 * S, cy = by - 80 * S;
+      drawBrokenHeart(ctx, bx, cy, size, progress, now);
+      if (progress > .5 && Math.random() < .35 * k)
+        this.tears.push({ x: bx + pick([-1, 1]) * size * .5, y: cy + size * .6, vy: rand(1, 2.5) * S, s: rand(3, 5) * S });
+    }
+    this.tears = this.tears.filter(t => { drawTear(ctx, t.x, t.y, t.s); t.y += t.vy * k; t.vy += .35 * S * k; return t.y < H; }).slice(-60);
+  }
+}
+
+class Hearts {
+  constructor() { this.p = []; this.I = 0; this.tick = 0; }
+  spawn(cx, cy, n) {
+    for (let i = 0; i < n; i++) {
+      const [fill, edge] = pick(PALETTE);
+      this.p.push({ kind: Math.random() < .7 ? "heart" : "spark", x: cx + rand(-60, 60) * S, y: cy + rand(-60, 60) * S,
+        vx: rand(-1.2, 1.2) * S, vy: rand(-4, -2) * S, size: rand(8, 20) * S, life: rand(30, 60),
+        ph: rand(0, 6.28), fill, edge });
+    }
+  }
+  update(active, pts, k) {
+    this.I += ((active ? 1 : 0) - this.I) * .1 * k;
+    if (++this.tick % 2 === 0 && this.p.length < 80) for (const [x, y, n] of pts) this.spawn(x, y, n);
+  }
+  grade() {
+    if (this.I < .02) return;
+    ctx.fillStyle = `rgba(255,140,200,${.12 * this.I})`; ctx.fillRect(0, 0, W, H);
+    vignette(.5 * this.I, "230,80,150");
+  }
+  draw(big, now, k) {
+    const sparks = [];
+    this.p = this.p.filter(p => {
+      p.x += (p.vx + Math.sin(p.ph) * 1.2 * S) * k; p.y += p.vy * k; p.ph += .2 * k; p.life -= k;
+      if (p.life <= 0) return false;
+      const s = p.size * Math.min(1, p.life / 20);
+      if (p.kind === "heart") drawCuteHeart(ctx, p.x, p.y, s, p.fill, p.edge);
+      else sparks.push([p.x, p.y, s * .9 * (.6 + .4 * Math.sin(p.ph * 2)), Math.floor(p.ph) % 2 ? "#ffe696" : "#fff"]);
+      return true;
+    });
+    const size = 30 * S * (1 + .12 * Math.sin(now * 9));
+    for (const [bx, by] of big) {
+      const cy = by - 65 * S;
+      const g = ctx.createRadialGradient(bx, cy, 0, bx, cy, size * 2);
+      g.addColorStop(0, "rgba(255,90,170,.55)"); g.addColorStop(1, "rgba(255,90,170,0)");
+      ctx.fillStyle = g; ctx.fillRect(bx - size * 2, cy - size * 2, size * 4, size * 4);
+      drawCuteHeart(ctx, bx, cy, size, "#ffb6cb", "#e6648c");
+      for (let i = 0; i < 3; i++) {
+        const a = now * 3 + i * 2.09;
+        sparks.push([bx + Math.cos(a) * 58 * S, cy + Math.sin(a) * 45 * S, 7 * S, "#fff"]);
+      }
+    }
+    if (sparks.length) {
+      ctx.save(); ctx.shadowColor = "#fff"; ctx.shadowBlur = 12 * S;
+      for (const [x, y, s, c] of sparks) drawSparkle(ctx, x, y, s, c);
+      ctx.restore();
+    }
+  }
+}
+
+class Disco {
+  constructor() { this.I = 0; }
+  update(active, k) { this.I += ((active ? 1 : 0) - this.I) * .15 * k; }
+  drawBehind(power, now) {
+    const I = this.I; if (I < .02) return;
+    const t = now;
+    ctx.fillStyle = `rgba(0,0,0,${.65 * I})`; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 7; i++) {
+      const hue = (t * 160 + i * 50) % 360;
+      const x0 = (i + .5) * W / 7, x1 = x0 + Math.tan(Math.sin(t * 2.2 + i * 1.3) * .7) * H;
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, `hsla(${hue},100%,60%,${.55 * I})`); g.addColorStop(1, `hsla(${hue},100%,50%,${.12 * I})`);
+      ctx.fillStyle = g;
+      polyPath(ctx, [[x0 - 8 * S, 0], [x0 + 8 * S, 0], [x1 + 110 * S, H], [x1 - 110 * S, H]]); ctx.fill();
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = rand(0, W), y = rand(0, H), r = rand(25, 70) * S;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `hsla(${rand(0, 360)},100%,60%,${.5 * I})`); g.addColorStop(1, "hsla(0,0%,0%,0)");
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    const em = [[0, 0], [1, 0], [.5, 0]].concat(power >= 2 ? [[.25, 0], [.75, 0]] : []);
+    const cols = ["#00ff60", "#ff2020", "#00e0ff", "#ff30ff", "#ffff30"];
+    const L = 2 * Math.hypot(W, H);
+    em.forEach(([ex], ei) => {
+      const ox = ex * W, base = Math.atan2(H * .6, W / 2 - ox);
+      ctx.strokeStyle = cols[ei % cols.length]; ctx.shadowColor = cols[ei % cols.length];
+      ctx.shadowBlur = 14 * S; ctx.lineWidth = 2.5 * S; ctx.globalAlpha = I;
+      for (let j = 0; j < 5; j++) {
+        const a = base + 55 * Math.PI / 180 * Math.sin(t * 1.7 + j * .9 + ei * 1.3);
+        ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox + Math.cos(a) * L, Math.sin(a) * L); ctx.stroke();
+      }
+    });
+    ctx.shadowBlur = 0;
+    if ((t * 3) % 1 < .1) { ctx.fillStyle = `rgba(255,255,255,${.2 * I})`; ctx.fillRect(0, 0, W, H); }
+    ctx.fillStyle = "#fff";
+    for (let i = 0; i < 25; i++) { ctx.beginPath(); ctx.arc(rand(0, W), rand(0, H), rand(1, 3), 0, 7); ctx.fill(); }
+    ctx.restore();
+    // bola disko
+    ctx.globalAlpha = I;
+    const cx = W / 2, cy = 48 * S, r = 34 * S;
+    ctx.strokeStyle = "#999"; ctx.lineWidth = 2 * S; ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, cy - r); ctx.stroke();
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = "#555"; ctx.fill(); ctx.clip();
+    const st = r / 3.6;
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+      const l = 45 + 50 * (.5 + .5 * Math.sin(t * 6 + i * 1.7 + j * 2.3));
+      ctx.fillStyle = `hsl(${(t * 60 + i * 20) % 360},40%,${l}%)`;
+      ctx.fillRect(cx + i * st - st * .45, cy + j * st - st * .45, st * .9, st * .9);
+    }
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  wash(c, now) {
+    if (this.I < .02) return;
+    c.globalCompositeOperation = "source-atop";
+    c.fillStyle = `hsla(${(now * 120) % 360},100%,55%,${.18 * this.I})`; c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = "source-over";
+  }
+}
+
+const CONF = ["#ff5050", "#ffdc50", "#78ff78", "#50b4ff", "#dc78ff", "#ffffff"];
+class Party {
+  constructor() { this.p = []; this.I = 0; }
+  update(active, pts, k) {
+    this.I += ((active ? 1 : 0) - this.I) * .12 * k;
+    if (!active || this.p.length > 220) return;
+    for (const [x, y] of pts) for (let i = 0; i < 4 * k; i++) {
+      const a = rand(-Math.PI * .95, -Math.PI * .05), v = rand(5, 12) * S;
+      this.p.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: rand(0, 6.28), vr: rand(-.3, .3),
+        w: rand(4, 8) * S, h: rand(8, 14) * S, c: pick(CONF), life: rand(50, 90), star: Math.random() < .15 });
+    }
+    if (Math.random() < .3 * k) for (let i = 0; i < 3; i++)
+      this.p.push({ x: rand(0, W), y: -10, vx: 0, vy: rand(1, 3) * S, rot: 0, vr: rand(-.3, .3),
+        w: 6 * S, h: 11 * S, c: pick(CONF), life: 120, star: false });
+  }
+  draw(k) {
+    if (this.I > .02) { ctx.fillStyle = `rgba(255,240,220,${.08 * this.I})`; ctx.fillRect(0, 0, W, H); }
+    this.p = this.p.filter(p => {
+      p.vy += .25 * S * k; p.vx *= .98; p.x += (p.vx + Math.sin(p.rot) * .8 * S) * k; p.y += p.vy * k;
+      p.rot += p.vr * k; p.life -= k;
+      if (p.life <= 0 || p.y > H + 20) return false;
+      if (p.star) drawSparkle(ctx, p.x, p.y, 7 * S * (.7 + .3 * Math.sin(p.rot * 3)), "#fffab4");
+      else {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.fillStyle = p.c; const f = Math.max(.15, Math.abs(Math.cos(p.rot * 2)));
+        ctx.fillRect(-p.w / 2, -p.h * f / 2, p.w, p.h * f); ctx.restore();
+      }
+      return true;
+    });
+  }
+}
+
+function drawHandNeon(lm, color) {
+  const pts = lm.map(p => [toX(p.x), p.y * H]);
+  ctx.save(); ctx.lineCap = "round";
+  ctx.shadowColor = color; ctx.shadowBlur = 14 * S;
+  ctx.strokeStyle = color; ctx.lineWidth = 4 * S;
+  ctx.beginPath();
+  for (const [a, b] of CONN) { ctx.moveTo(pts[a][0], pts[a][1]); ctx.lineTo(pts[b][0], pts[b][1]); }
+  ctx.stroke();
+  ctx.fillStyle = "#fff";
+  pts.forEach(([x, y], i) => { ctx.beginPath(); ctx.arc(x, y, (TIPS.includes(i) ? 6 : 3) * S, 0, 7); ctx.fill(); });
+  ctx.restore();
+}
+
+// ================================================================ main ===
+const rain = new Rain(), hearts = new Hearts(), disco = new Disco(), party = new Party(), gf = new GestureFilter();
+const toX = x => (mirror ? 1 - x : x) * W;
+
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  video.srcObject = stream;
+  await video.play();
+  mirror = facing === "user";
+  W = canvas.width = pCanvas.width = video.videoWidth;
+  H = canvas.height = pCanvas.height = video.videoHeight;
+  S = Math.min(W, H) / 480;
+}
+
+async function createModels() {
+  const fs = await FilesetResolver.forVisionTasks(WASM);
+  const make = async delegate => {
+    hands = await HandLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: HAND_MODEL, delegate }, runningMode: "VIDEO", numHands: 2,
+      minHandDetectionConfidence: .6, minTrackingConfidence: .5 });
+    segmenter = await ImageSegmenter.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: SEG_MODEL, delegate }, runningMode: "VIDEO",
+      outputConfidenceMasks: true, outputCategoryMask: false });
+  };
+  try { await make("GPU"); } catch (e) { console.warn("GPU gagal, pakai CPU", e); await make("CPU"); }
+}
+
+function updateMask(ts) {
+  if (ts <= lastSegTime) return;
+  lastSegTime = ts;
+  const res = segmenter.segmentForVideo(video, ts);
+  const m = res.confidenceMasks && res.confidenceMasks[0];
+  if (m) {
+    const data = m.getAsFloat32Array(), w = m.width, h = m.height;
+    if (mCanvas.width !== w || mCanvas.height !== h) { mCanvas.width = w; mCanvas.height = h; updateMask.img = null; }
+    const img = updateMask.img || (updateMask.img = mctx.createImageData(w, h));
+    for (let i = 0; i < data.length; i++) img.data[i * 4 + 3] = clamp((data[i] - .35) / .3, 0, 1) * 255;
+    mctx.putImageData(img, 0, 0);
+    maskReady = true;
+  }
+  if (res.close) res.close(); else res.confidenceMasks?.forEach(x => x.close());
+}
+
+function drawVideo(sx, sy) {
+  ctx.save();
+  const zoom = sx || sy ? 1.04 : 1;
+  ctx.translate(W / 2 + sx, H / 2 + sy); ctx.scale(mirror ? -zoom : zoom, zoom);
+  ctx.drawImage(video, -W / 2, -H / 2, W, H);
+  ctx.restore();
+}
+function snapshotPerson(sx, sy) {
+  pctx.globalCompositeOperation = "copy"; pctx.drawImage(canvas, 0, 0);
+  pctx.globalCompositeOperation = "destination-in";
+  pctx.save();
+  const zoom = sx || sy ? 1.04 : 1;
+  pctx.translate(W / 2 + sx, H / 2 + sy); pctx.scale(mirror ? -zoom : zoom, zoom);
+  pctx.imageSmoothingEnabled = true;
+  pctx.drawImage(mCanvas, -W / 2, -H / 2, W, H);
+  pctx.restore();
+  pctx.globalCompositeOperation = "source-over";
+}
+
+function testHand() {   // tangan palsu untuk mode ?tes=
+  const lm = [];
+  for (let i = 0; i < 21; i++) lm.push({ x: .62 - .01 * (i % 5) - .02 * Math.floor(i / 5), y: .55 + .015 * (i % 5) });
+  return lm;
+}
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (video.readyState < 2) return;
+  const tms = performance.now(), now = tms / 1000;
+  const k = clamp((now - (lastFrame || now)) * 30, .3, 3); lastFrame = now;
+
+  // ---- deteksi tangan
+  let list = [];
+  if (video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const r = hands.detectForVideo(video, tms);
+    list = r.landmarks || [];
+    loop.lastList = list;
+  } else list = loop.lastList || [];
+
+  const counts = { rain: 0, heart: 0, disco: 0, party: 0 };
+  let heartPts = [], bigPts = [], brokenPts = [], partyPts = [];
+  const handDraw = [];
+  const center = twoHandHeart(list);
+  for (const lm of list) {
+    const up = fingersUp(lm);
+    let color = "#78e6ff";
+    if (center || isFingerHeart(lm, up)) {
+      counts.heart++; color = "#ff78c8";
+      if (!center) {
+        const px = toX((lm[4].x + lm[8].x) / 2), py = (lm[4].y + lm[8].y) / 2 * H;
+        heartPts.push([px, py, 2]); bigPts.push([px, py]);
+      }
+    } else if (isThumbDown(lm, up)) { counts.rain++; color = "#50aaff"; brokenPts.push([toX(lm[5].x), lm[5].y * H]); }
+    else if (isRock(lm, up)) { counts.disco++; color = "#ff50ff"; }
+    else if (isPeace(lm, up)) {
+      counts.party++; color = "#ffe650";
+      partyPts.push([toX((lm[8].x + lm[12].x) / 2), (lm[8].y + lm[12].y) / 2 * H]);
+    }
+    handDraw.push([lm, color]);
+  }
+  if (center) { const p = [toX(center.x), center.y * H]; heartPts.push([...p, 4]); bigPts.push(p); }
+
+  if (TEST) {   // mode uji tanpa tangan
+    const key = { galau: "rain", love: "heart", disko: "disco", party: "party" }[TEST];
+    if (key) {
+      counts[key] = 1;
+      const p = [W * .38, H * .55];
+      if (key === "rain") brokenPts = [p];
+      if (key === "heart") { heartPts = [[...p, 2]]; bigPts = [p]; }
+      if (key === "party") partyPts = [p];
+      handDraw.push([testHand(), "#78e6ff"]);
+    }
+  }
+
+  gf.update(counts, now);
+  const act = {}; for (const kk in EFFECTS) act[kk] = gf.active(kk, now);
+  if (!act.heart) heartPts = bigPts = [];
+  if (!act.rain) brokenPts = [];
+  if (!act.party) partyPts = [];
+
+  rain.update(act.rain, gf.power.rain, now, k);
+  hearts.update(act.heart, heartPts, k);
+  disco.update(act.disco, k);
+  party.update(act.party, partyPts, k);
+
+  // ---- segmentasi badan (hanya saat perlu)
+  const needPerson = act.rain || rain.I > .05 || act.disco || disco.I > .05;
+  if (needPerson) updateMask(tms);
+
+  // ---- gambar
+  const [sx, sy] = rain.shake(now);
+  drawVideo(sx, sy);
+  rain.grade();
+  hearts.grade();
+  const usePerson = needPerson && maskReady;
+  if (usePerson) { snapshotPerson(sx, sy); disco.wash(pctx, now); }
+  disco.drawBehind(gf.power.disco, now);
+  rain.drawBehind(now, k);
+  if (usePerson) ctx.drawImage(pCanvas, 0, 0);
+  rain.drawFront(now, brokenPts, Math.min(1, (now - gf.start.rain) / .9), k);
+  party.draw(k);
+  hearts.draw(bigPts, now, k);
+  if (showLines) for (const [lm, c] of handDraw) drawHandNeon(lm, c);
+
+  // ---- badge (HTML, tidak ikut terekam)
+  const html = Object.keys(EFFECTS).filter(kk => act[kk])
+    .map(kk => `<span class="badge" style="background:${EFFECTS[kk].color}">${EFFECTS[kk].name}</span>`).join("");
+  if (html !== loop.badges) { $("badges").innerHTML = html; loop.badges = html; }
+}
+
+// ============================================================ tombol ===
+$("startBtn").onclick = async () => {
+  const btn = $("startBtn"), msg = $("startMsg");
+  btn.disabled = true;
+  try {
+    msg.textContent = "Meminta izin kamera...";
+    await startCamera();
+    msg.textContent = "Memuat model AI (sekali saja, ±10 MB)...";
+    await createModels();
+    $("start").style.display = "none";
+    $("controls").style.display = "flex";
+    requestAnimationFrame(loop);
+  } catch (e) {
+    console.error(e);
+    btn.disabled = false;
+    msg.textContent = e.name === "NotAllowedError"
+      ? "Izin kamera ditolak. Izinkan kamera di pengaturan browser lalu coba lagi."
+      : "Gagal: " + e.message;
+  }
+};
+$("helpBtn").onclick = () => $("help").style.display = "flex";
+$("helpClose").onclick = () => $("help").style.display = "none";
+$("linesBtn").onclick = () => { showLines = !showLines; $("linesBtn").classList.toggle("off", !showLines); };
+$("flipBtn").onclick = async () => {
+  facing = facing === "user" ? "environment" : "user";
+  try { await startCamera(); } catch (e) { toast("Kamera lain tidak tersedia"); facing = "user"; await startCamera(); }
+};
+$("photoBtn").onclick = () => canvas.toBlob(b => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(b); a.download = `hand-effects-${Date.now()}.png`; a.click();
+  toast("Foto disimpan 📷");
+}, "image/png");
+
+let recorder = null, chunks = [], lastBlob = null, lastExt = "webm";
+$("recBtn").onclick = () => {
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  lastExt = type.includes("mp4") ? "mp4" : "webm";
+  chunks = [];
+  recorder = new MediaRecorder(canvas.captureStream(30), type ? { mimeType: type, videoBitsPerSecond: 6e6 } : undefined);
+  recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+  recorder.onstop = () => {
+    $("recBtn").classList.remove("on"); $("rec").style.display = "none";
+    lastBlob = new Blob(chunks, { type: type || "video/webm" });
+    const url = URL.createObjectURL(lastBlob);
+    $("resultVideo").src = url;
+    $("dlLink").href = url; $("dlLink").download = `hand-effects-${Date.now()}.${lastExt}`;
+    $("result").style.display = "flex";
+  };
+  recorder.start(500);
+  $("recBtn").classList.add("on"); $("rec").style.display = "flex";
+};
+$("closeResult").onclick = () => { $("result").style.display = "none"; $("resultVideo").pause(); };
+$("shareBtn").onclick = async () => {
+  if (!lastBlob) return;
+  const file = new File([lastBlob], `hand-effects.${lastExt}`, { type: lastBlob.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Hand Effects" }); } catch (e) {}
+  } else toast("Browser ini belum bisa berbagi langsung. Pakai tombol Simpan.");
+};
+</script>
+</body>
+</html>
